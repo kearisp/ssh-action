@@ -1,0 +1,70 @@
+name: ssh-action
+description: "GitHub Action that provides SSH connectivity to remote servers for executing commands"
+author: "kearisp"
+inputs:
+    HOST:
+        required: false
+        description: "The hostname or alias used to identify the target server in SSH configuration. Default value is 'ssh-action'."
+        default: ssh-action
+    IP:
+        required: true
+        description: "The IP address is a unique identifier that identifies a device on the Internet or on a local network."
+    PORT:
+        required: false
+        description: "The network port number used for SSH connection. Default port 22 is the standard port for SSH protocol."
+        default: "22"
+    USER:
+        required: true
+        description: "A user is an agent, either a human agent or a software agent, who uses a computer or network service."
+    PRIVATE_KEY:
+        required: true
+        description: "ssh-keygen is a standard component of the Secure Shell protocol suite found on Unix, Unix-like, and Microsoft Windows computer systems used to establish secure shell sessions between remote computers over insecure networks, through the use of various cryptographic techniques."
+    WORKDIR:
+        required: true
+        description: "The working directory path on the remote server where commands will be executed."
+    RUN:
+        required: false
+        description: "Specify the commands to be executed after the deploy."
+
+runs:
+    using: "composite"
+    steps:
+      - name: Creating ssh key
+        shell: bash
+        run: |
+            mkdir -p ~/.ssh/
+            echo "${{ inputs.PRIVATE_KEY }}" > ~/.ssh/ssh.key
+            chmod 600 ~/.ssh/ssh.key
+
+      - name: Creating ssh config
+        shell: bash
+        run: |
+            cat >> ~/.ssh/config <<END
+            Host ${{ inputs.HOST }}
+                HostName ${{ inputs.IP }}
+                User ${{ inputs.USER }}
+                Port ${{ inputs.PORT }}
+                IdentityFile ~/.ssh/ssh.key
+                StrictHostKeyChecking no
+            END
+
+      - name: Add server to known_hosts
+        shell: bash
+        run: |
+            mkdir -p ~/.ssh
+            ssh-keyscan -p "${{ inputs.PORT }}" -H "${{ inputs.HOST || inputs.IP }}" >> ~/.ssh/known_hosts
+
+      - name: Executing
+        if: ${{ inputs.RUN }}
+        shell: bash
+        run: |
+            RUN_COMMAND=$(cat <<'REMOTE_COMMAND'
+            set -euo pipefail
+            WORKDIR="${{ inputs.WORKDIR }}"
+            if [ -n "${WORKDIR:-}" ]; then
+                cd $WORKDIR
+            fi
+            ${{ inputs.RUN }}
+            REMOTE_COMMAND
+            )
+            ssh ${{ inputs.HOST }} -o RemoteCommand="$RUN_COMMAND"
